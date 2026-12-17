@@ -70,9 +70,9 @@ pushd "%SystemRoot%\System32" || exit /b 1
   "  $http.DefaultRequestHeaders.UserAgent.ParseAdd('Atlas-Windows/1.0');" ^
   "  $stem = 'node-v24.24.0-win-' + $arch;" ^
   "  $zip = $stem + '.zip';" ^
-  "  $url = 'https://raw.githubusercontent.com/MatheusAssali/atlas-commander/7e55905957fa1f64ef1f4d021444088915b99d3b/';" ^
+  "  $url = 'https://raw.githubusercontent.com/MatheusAssali/atlas-commander/a72968836df929d81e3da352a7b9bb0569521f0b/';" ^
   "  Write-Host ('Atlas Commander - Windows ' + $arch + ' | Preparando o ambiente local...');" ^
-  "  GetVerified 'login.cjs' ($url + 'login.cjs') 'fe11d637985f3cfe011e2f7f77f608a373a1cd0708d3171e0cd1e3e0053c38b9' 45;" ^
+  "  GetVerified 'login.cjs' ($url + 'login.cjs') '1e1e8572ff974540e21579209acc3b2896e0dbd7158034edd3528d8a433e23a6' 45;" ^
   "  GetVerified 'gh-cli.cjs' ($url + 'gh-cli.cjs') '8440aed5400605e242d32b8b20341f88b436bc146c569ccabbffa1b1bf617e69' 45;" ^
   "  GetVerified $zip ('https://nodejs.org/dist/v24.24.0/' + $zip) $sha 180;" ^
   "  Write-Host 'Atlas - Arquivos verificados. Preparando o Node.js portatil...';" ^
