@@ -4,6 +4,18 @@
 
 Para usar um Windows de confiança que você tem autorização para administrar, abra uma nova janela do **Windows PowerShell 5.1**. A máquina precisa de .NET Framework 4.8, internet e 1,5 GiB livres no disco de temporários. Use Windows 10 ou 11 x64 ou Windows 11 ARM64. A execução dispensa uma instalação prévia de Git, Node.js ou npx. Se a política do computador bloquear o comando, respeite a restrição.
 
+### Atalho do PowerShell
+
+Cole esta linha em um terminal interativo. O Windows baixa o [atalho público de revisão fixa](https://github.com/MatheusAssali/atlas-commander/blob/4a7d4eda48eed927529390ef7e5789209107b171/go.cmd), que confere o SHA-256 do código da sessão e abre a confirmação. A linha remove o atalho temporário ao terminar normalmente. Os arquivos ZIP de dependências são processados automaticamente.
+
+```powershell
+$a="$env:TEMP\$(New-Guid).cmd";try{Invoke-RestMethod https://raw.githubusercontent.com/MatheusAssali/atlas-commander/4a7d4eda48eed927529390ef7e5789209107b171/go.cmd -OutFile $a -TimeoutSec 45 -EA Stop;& $a}finally{Remove-Item -LiteralPath $a -EA Ignore}
+```
+
+Aguarde a exibição do nome da máquina antes de confirmar. Cada download inicial tem limite de 45 segundos. Para cancelar a conexão e aguardar a limpeza use **Ctrl+C**. Em um computador novo, o túnel ainda exige autorização individual.
+
+### Comando com verificação explícita do código-fonte
+
 Copie a linha inteira. Ela baixa uma revisão fixa do [iniciador temporário](https://github.com/MatheusAssali/atlas-commander/blob/c495410f1a22d5c79402d379de46f9ee6922c250/temporary/AtlasSession.cs), confere o SHA-256, carrega o iniciador e remove a cópia do código-fonte antes de começar a sessão.
 
 ```powershell
