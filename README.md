@@ -1,5 +1,28 @@
 # Atlas Commander
 
+## Sessão temporária
+
+Para usar um Windows de confiança que você tem autorização para administrar, abra uma nova janela do **Windows PowerShell 5.1**. A máquina precisa de .NET Framework 4.8, internet e 1,5 GiB livres no disco de temporários. Use Windows 10 ou 11 x64 ou Windows 11 ARM64. A execução dispensa uma instalação prévia de Git, Node.js ou npx. Se a política do computador bloquear o comando, respeite a restrição.
+
+Copie a linha inteira. Ela baixa uma revisão fixa do [iniciador temporário](https://github.com/MatheusAssali/atlas-commander/blob/c495410f1a22d5c79402d379de46f9ee6922c250/temporary/AtlasSession.cs), confere o SHA-256, carrega o iniciador e remove a cópia do código-fonte antes de começar a sessão.
+
+```powershell
+& { $ErrorActionPreference='Stop'; $p=Join-Path $env:TEMP ([guid]::NewGuid().ToString()+'.cs'); try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 45 'https://raw.githubusercontent.com/MatheusAssali/atlas-commander/c495410f1a22d5c79402d379de46f9ee6922c250/temporary/AtlasSession.cs' -OutFile $p; if ((Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash -ne '7d7f8b64de3ef6cbf7f077017c211a009ab1fc0ccac952806f126c6f85764f8a') { throw 'SHA-256 incorreto' }; Add-Type -Path $p -ReferencedAssemblies 'System.dll','System.Core.dll','System.Net.Http.dll','System.IO.Compression.dll','System.IO.Compression.FileSystem.dll' } finally { Remove-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue }; [AtlasSession]::Run($false) }
+```
+
+1. Confira o nome do computador e digite **SIM** para iniciar. O espaço que você autorizar no túnel poderá ler e escrever arquivos e executar comandos com as permissões da sua conta do Windows.
+2. Abra [github.com/login/device](https://github.com/login/device) no celular e autorize somente o código que aparecer no seu terminal. Não informe sua senha ou token do GitHub no PC. Confira os escopos solicitados pelo Git Credential Manager, que podem incluir repositórios, Gists e workflows.
+3. Terminada a leitura do pacote, o Git sai. Para conectar a máquina ao ChatGPT use o [túnel exclusivo da máquina](https://platform.openai.com/settings/organization/tunnels) com uma chave restrita de execução nos campos ocultos do terminal. Não reutilize chaves de outro computador. Prefira uma chave dedicada e revogue-a ao terminar.
+4. Pressione **Ctrl+C** e aguarde a mensagem de limpeza antes de fechar a janela. Fechar a janela aciona o encerramento do grupo de processos do Atlas. O Windows concede pouco tempo para limpar os arquivos nessa situação. Processos iniciados por ferramentas do Atlas que continuem no grupo também podem ser encerrados. Salve seu trabalho antes de sair.
+
+### O que permanece
+
+O modo temporário usa uma pasta exclusiva em `%TEMP%` para o Git, o Node.js, os arquivos de instalação, o perfil do Atlas e o cache do npm. O [Git Credential Manager](https://github.com/git-ecosystem/git-credential-manager/blob/main/docs/credstores.md#passthroughno-op-no-credential-store) roda com armazenamento desativado. O modo não substitui a instalação normal nem encerra sessões que já existiam no Windows. Uma nova sessão pede autorização outra vez. Fechar a janela não revoga a [autorização do aplicativo no GitHub](https://github.com/settings/applications), a sessão do navegador ou a chave do túnel na OpenAI.
+
+O Windows pode manter registros e o histórico do PowerShell. Arquivos alterados pelo usuário, configurações de programas externos e dados que eles criem podem permanecer. Em queda de energia, falha de disco ou encerramento forçado, a limpeza pode ficar incompleta. O iniciador informa o caminho específico da sessão para conferência. O modo temporário não isola o computador das ações executadas durante a conexão.
+
+O código inicial tem prazo de 45 segundos. Cada download de ferramenta tem limite de 3 minutos e a autorização com leitura no GitHub tem limite de 15 minutos. A sessão fica em primeiro plano. Para verificar apenas os componentes públicos e o encerramento, troque o último `$false` por `$true` em uma nova janela. O diagnóstico não autoriza contas nem abre um túnel.
+
 ## Windows sem npx
 
 Em um computador seu com Windows 10 ou 11 x64 ou ARM64, [baixe o ZIP do iniciador](https://github.com/MatheusAssali/atlas-commander/archive/f16401668f4ba9101fdb786eca68f9fe8a23cf91.zip). Use **Extrair tudo** e abra **Atlas-Windows.cmd**. Mantenha a janela aberta. Você também pode usar a linha abaixo no Windows PowerShell a partir de qualquer pasta.
