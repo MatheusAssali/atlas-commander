@@ -24,7 +24,7 @@ public sealed class AtlasSession {
     readonly CancellationTokenSource cancellation = new CancellationTokenSource();
     readonly Handler handler;
     IntPtr job;
-    bool ownsRoot;
+    bool ownsRoot, diagnostic;
     delegate bool Handler(uint signal);
 
     // JOB_OBJECT_EXTENDED_LIMIT_INFORMATION with KILL_ON_JOB_CLOSE.
@@ -90,12 +90,14 @@ public sealed class AtlasSession {
         lock (gate) {
             if (job != IntPtr.Zero) { CloseHandle(job); job = IntPtr.Zero; }
         }
-        cancellation.Cancel();
+        try { cancellation.Cancel(); } catch (ObjectDisposedException) { }
     }
     bool HandleExit(uint signal) {
         Stop();
         // Windows grants only a short cleanup window on console close.
-        if (signal == 2 || signal == 5 || signal == 6) Cleanup(4);
+        if (signal == 2 || signal == 5 || signal == 6) {
+            try { Cleanup(4); } catch (Exception) { return false; }
+        }
         return true;
     }
     bool Cleanup(int retries) {
@@ -116,7 +118,7 @@ public sealed class AtlasSession {
     // Never follow junctions into another profile or remove files by wildcard.
     static void RemoveTree(string path) {
         var folder = new DirectoryInfo(path);
-        if (!folder.Exists) return;
+        if (!folder.Exists) { if (File.Exists(path)) throw new IOException("Pasta alterada."); return; }
         if ((folder.Attributes & FileAttributes.ReparsePoint) == 0) {
             foreach (FileSystemInfo item in folder.EnumerateFileSystemInfos()) {
                 if ((item.Attributes & FileAttributes.Directory) != 0) RemoveTree(item.FullName);
@@ -207,7 +209,8 @@ public sealed class AtlasSession {
             env["GCM_GITHUB_AUTHMODES"]="device";
             env["GCM_GUI_PROMPT"]="0";
             env["GCM_INTERACTIVE"]="1";
-            env["GIT_TERMINAL_PROMPT"]="1";
+            env["GIT_TERMINAL_PROMPT"]=diagnostic ? "0" : "1";
+            if (diagnostic) env["GCM_INTERACTIVE"]="never";
         } else {
             env["npm_config_cache"]=Path.Combine(home,"npm");
             env["npm_config_update_notifier"]="false";
@@ -252,6 +255,7 @@ public sealed class AtlasSession {
         Verify(file,sha);
     }
     int Start(bool check) {
+        diagnostic=check;
         Open();
         ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
         Console.WriteLine("Atlas temporario | Windows " + (arm ? "ARM64" : "x64"));
@@ -262,7 +266,16 @@ public sealed class AtlasSession {
         Git("--version",30);
         Git("credential-manager --version",60);
         Git("init --bare --quiet --template= .",30);
-        if (!check) {
+        if (check) {
+            // Verify the same HTTPS and binary read path on a public historical commit.
+            // No helper, account credentials, private URL or interactive prompt.
+            const string publicPin = "7e55905957fa1f64ef1f4d021444088915b99d3b";
+            Git("-c credential.helper= fetch --quiet --no-tags --no-recurse-submodules --depth=1 https://github.com/MatheusAssali/atlas-commander.git " + publicPin,90);
+            string probe = Path.Combine(root,"public.txt");
+            Git("cat-file blob " + publicPin + ":login.cjs",30,probe);
+            Verify(probe,"fe11d637985f3cfe011e2f7f77f608a373a1cd0708d3171e0cd1e3e0053c38b9");
+            Console.WriteLine("ATLAS_READ_OK");
+        } else {
             Console.WriteLine("Abra https://github.com/login/device no seu celular. Use apenas o codigo desta janela.");
             Console.WriteLine("Nao digite senha ou token do GitHub no computador. Ctrl+C cancela. Prazo de 15 minutos.");
             Git("fetch --quiet --no-tags --no-recurse-submodules --depth=1 " + Repo + " " + Revision,900);
@@ -286,6 +299,18 @@ public sealed class AtlasSession {
                 "require('fs').writeFileSync(p.join(os.homedir(),'probe.txt'),'ok')";
             if (Child(node,"-e \"" + js + "\"",false,30,null)!=0) throw new Exception("Falha de isolamento.");
             if (!File.Exists(Path.Combine(home,"probe.txt"))) throw new Exception("Teste incompleto.");
+            // Exercise the registered close handler with a live, inert child.
+            // The test never sends a console event to the runner.
+            using (var child = new Process { StartInfo=Info(node,"-e \"setTimeout(()=>{},60000)\"",false,false) }) {
+                if (!child.Start()) throw new Exception("Teste indisponivel.");
+                if (!AssignProcessToJobObject(job,child.Handle)) {
+                    child.Kill();
+                    throw new Exception("Falha no teste do grupo de processos.");
+                }
+                HandleExit(2);
+                if (!child.WaitForExit(5000) || Directory.Exists(root)) throw new Exception("Falha ao encerrar a sessao.");
+                Console.WriteLine("ATLAS_CLOSE_OK");
+            }
             return 0;
         }
         Console.WriteLine("Mantenha a janela aberta. Para encerrar, pressione Ctrl+C e aguarde a limpeza.");
