@@ -1,0 +1,72 @@
+name: Temporary Windows session
+on:
+  push:
+    branches: [main]
+    paths: ['temporary/**', '.github/workflows/temporary.yml']
+  workflow_dispatch:
+permissions: {}
+jobs:
+  session:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - name: Check isolated startup, redirected input and cleanup
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+          $base = Join-Path $env:RUNNER_TEMP ('Session QA ' + [IO.Path]::GetRandomFileName())
+          $tmp = Join-Path $base 'Temp space'
+          $user = Join-Path $base 'Existing user'
+          $settings = Join-Path $user '.atlas-commander'
+          New-Item -ItemType Directory -Path $tmp,$settings -Force | Out-Null
+          $sentinel = Join-Path $settings 'preserve.txt'
+          $value = [guid]::NewGuid().ToString()
+          [IO.File]::WriteAllText($sentinel,$value)
+          $stdin = Join-Path $base 'empty.txt'
+          [IO.File]::WriteAllText($stdin,'')
+          $cs = Join-Path $base 'AtlasSession.cs'
+          $url = 'https://raw.githubusercontent.com/' + $env:GITHUB_REPOSITORY + '/' + $env:GITHUB_SHA + '/temporary/AtlasSession.cs'
+          Invoke-WebRequest -UseBasicParsing -TimeoutSec 45 -Uri $url -OutFile $cs
+
+          $env:USERPROFILE = $env:HOME = $env:APPDATA = $env:LOCALAPPDATA = $user
+          $env:HOMEDRIVE = $user.Substring(0,2)
+          $env:HOMEPATH = $user.Substring(2)
+          $env:TEMP = $env:TMP = $tmp
+          $env:GH_TOKEN = $null
+          $env:GITHUB_TOKEN = 'fixture-no-real-credentials'
+          $env:npm_config_cache = Join-Path $user 'existing-npm-cache'
+          $env:Path = "$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
+          foreach ($name in 'node','npm','npx','gh','git') {
+            if (Get-Command $name -ErrorAction SilentlyContinue) { throw "Unexpected executable $name" }
+          }
+
+          function Exercise([string]$mode,[int]$expected) {
+            $stdout = Join-Path $base ($mode + '.out')
+            $stderr = Join-Path $base ($mode + '.err')
+            $env:SESSION_QA_MODE = $mode
+            $program = @'
+          $ErrorActionPreference = 'Stop'
+          [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+          if (![Console]::IsInputRedirected) { throw 'Expected redirected input' }
+          $cs = Join-Path (Get-Location).Path 'AtlasSession.cs'
+          Add-Type -Path $cs -ReferencedAssemblies 'System.dll','System.Core.dll','System.Net.Http.dll','System.IO.Compression.dll','System.IO.Compression.FileSystem.dll'
+          exit ([AtlasSession]::Run($env:SESSION_QA_MODE -eq 'check'))
+          '@
+            $proc = Start-Process -FilePath "$PSHOME\powershell.exe" -WorkingDirectory $base -ArgumentList @('-NoLogo','-NoProfile','-NonInteractive','-Command',('"' + $program + '"')) -RedirectStandardInput $stdin -RedirectStandardOutput $stdout -RedirectStandardError $stderr -NoNewWindow -PassThru -Wait
+            $lines = @(Get-Content -LiteralPath $stdout -Encoding UTF8)
+            $errors = @(Get-Content -LiteralPath $stderr -Encoding UTF8)
+            if (($lines + $errors) -match 'fixture-no-real-credentials') { throw 'Ambient credential sentinel leaked' }
+            $lines + $errors | ForEach-Object { Write-Host $_ }
+            if ($proc.ExitCode -ne $expected) { throw "Unexpected exit code for $mode ($($proc.ExitCode))" }
+            if ($mode -eq 'check' -and @($lines -ceq 'ATLAS_CHECK_OK').Count -ne 1) { throw 'Self-check marker missing or repeated' }
+            if ([IO.File]::ReadAllText($sentinel) -cne $value) { throw 'Existing user data changed' }
+            if (Test-Path -LiteralPath $env:npm_config_cache) { throw 'Host npm cache used' }
+            if (Get-ChildItem -LiteralPath $tmp -Force -Directory -Filter 'Atlas-*') { throw 'Session folder remained' }
+          }
+          Exercise 'refuse' 2
+          Exercise 'check' 0
