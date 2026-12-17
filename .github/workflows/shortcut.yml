@@ -2,7 +2,7 @@ name: PowerShell shortcut
 on:
   push:
     branches: [main]
-    paths: ['go.cmd', '.github/workflows/shortcut.yml']
+    paths: ['go.ps1', 'go.cmd', '.github/workflows/shortcut.yml']
   workflow_dispatch:
 permissions: {}
 jobs:
@@ -11,6 +11,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-latest, windows-11-arm]
+        shellVersion: ['5.1', '7.4.2']
     runs-on: ${{ matrix.os }}
     timeout-minutes: 12
     steps:
@@ -18,10 +19,30 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
-          $base = Join-Path $env:RUNNER_TEMP ('Atlas PowerShell '+(New-Guid).ToString().Substring(0,8))
+          $ProgressPreference = 'SilentlyContinue'
+          $base = Join-Path $env:RUNNER_TEMP ('Atlas PowerShell '+[Guid]::NewGuid().ToString('N').Substring(0,8))
           $tmp = Join-Path $base 'Temp Folder'
           $homeDir = Join-Path $base 'Profile'
           New-Item -ItemType Directory -Path $tmp,$homeDir | Out-Null
+          $shell = "$PSHOME\powershell.exe"
+          if ('${{ matrix.shellVersion }}' -eq '7.4.2') {
+            $arch = $env:RUNNER_ARCH.ToLowerInvariant()
+            $hashes = @{
+              x64 = '1E43548E1000EF8220A24DA3EA5113B140DD1B2301DB03D732B48B980A887656'
+              arm64 = '701CC2CA0DCFB7C63A189619B86D9517BD5D0730E7E08907A3E7531DC0E8E8D1'
+            }
+            $archive = Join-Path $base 'pwsh.zip'
+            $url = "https://github.com/PowerShell/PowerShell/releases/download/v7.4.2/PowerShell-7.4.2-win-$arch.zip"
+            Invoke-WebRequest -UseBasicParsing -TimeoutSec 180 -Uri $url -OutFile $archive
+            if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $hashes[$arch]) { throw 'Unexpected PowerShell digest' }
+            Add-Type -AssemblyName System.IO.Compression.FileSystem
+            $pwshDir = Join-Path $base 'pwsh'
+            [IO.Compression.ZipFile]::ExtractToDirectory($archive,$pwshDir)
+            $shell = Join-Path $pwshDir 'pwsh.exe'
+          }
+          $version = & $shell -NoProfile -NoLogo -Command '$PSVersionTable.PSVersion.ToString()'
+          if ($version -ne '${{ matrix.shellVersion }}' -and -not ($version.StartsWith('5.1.') -and '${{ matrix.shellVersion }}' -eq '5.1')) { throw "Unexpected PowerShell $version" }
+          Write-Host "Testing PowerShell $version on $env:RUNNER_ARCH"
           $env:HOME = $env:USERPROFILE = $env:APPDATA = $env:LOCALAPPDATA = $homeDir
           $env:TMP = $env:TEMP = $tmp
           $env:GH_TOKEN = $env:GITHUB_TOKEN = $null
@@ -34,16 +55,21 @@ jobs:
           $sentinel = Join-Path $tmp 'preserve.txt'
           [IO.File]::WriteAllText($sentinel,'preserve me')
           $line = @'
-          $a="$env:TEMP\$(New-Guid).cmd";try{Invoke-RestMethod https://raw.githubusercontent.com/MatheusAssali/atlas-commander/COMMIT/go.cmd -OutFile $a -TimeoutSec 45 -EA Stop;& $a}finally{Remove-Item -LiteralPath $a -EA Ignore}
+          Invoke-RestMethod https://raw.githubusercontent.com/MatheusAssali/atlas-commander/COMMIT/go.ps1 -TimeoutSec 45 | Invoke-Expression
           '@
+          $legacy = Join-Path $base 'go.cmd'
+          Invoke-WebRequest -UseBasicParsing -TimeoutSec 45 -Uri "https://raw.githubusercontent.com/MatheusAssali/atlas-commander/$env:GITHUB_SHA/go.cmd" -OutFile $legacy
+          if ([IO.File]::ReadAllText($legacy) -match 'New-Guid') { throw 'Unsupported dependency' }
+          $env:ATLAS_QA_CMD = $legacy
           function Exercise([string]$mode,[int]$rc,[string]$match) {
             $env:ATLAS_WINDOWS_CHECK = if ($mode -eq 'check') { '1' } else { $null }
             $pin = if ($mode -eq 'missing') { '0'*40 } else { $env:GITHUB_SHA }
-            $prefix = '$ProgressPreference = ''SilentlyContinue''; '
-            $program = $prefix + 'try { ' + $line.Replace('COMMIT',$pin) + '; exit $LASTEXITCODE } catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }'
+            $prefix = '$ProgressPreference = ''SilentlyContinue''; function New-Guid { throw ''New-Guid unavailable'' }; '
+            $action = if ($mode -eq 'legacy') { '& $env:ATLAS_QA_CMD' } else { $line.Replace('COMMIT',$pin) }
+            $program = $prefix + 'try { ' + $action + '; exit $LASTEXITCODE } catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }'
             $out = Join-Path $base ($mode+'.out')
             $err = Join-Path $base ($mode+'.err')
-            $p = Start-Process -FilePath "$PSHOME\powershell.exe" -NoNewWindow -Wait -PassThru -WorkingDirectory $base -RedirectStandardInput $stdin -RedirectStandardOutput $out -RedirectStandardError $err -ArgumentList @('-NoLogo','-NoProfile','-Command',('"' + $program.Replace('"','\"') + '"'))
+            $p = Start-Process -FilePath $shell -NoNewWindow -Wait -PassThru -WorkingDirectory $base -RedirectStandardInput $stdin -RedirectStandardOutput $out -RedirectStandardError $err -ArgumentList @('-NoLogo','-NoProfile','-Command',('"' + $program.Replace('"','\"') + '"'))
             $log = [IO.File]::ReadAllText($out)+[IO.File]::ReadAllText($err)
             Write-Host $log
             if ($p.ExitCode -ne $rc -or $log -notmatch $match) { throw "Unexpected result in $mode, exit $($p.ExitCode)" }
@@ -52,5 +78,6 @@ jobs:
             if (Get-ChildItem -LiteralPath $tmp -Force | Where-Object { $_.Name -match '\.cmd$|\.cs$|^Atlas-' }) { throw 'Temporary files remained' }
           }
           Exercise 'missing' 1 '404|Not Found'
+          Exercise 'legacy' 2 'terminal interativo'
           Exercise 'refuse' 2 'terminal interativo'
           Exercise 'check' 0 'ATLAS_CHECK_OK'
