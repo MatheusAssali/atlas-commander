@@ -1,7 +1,8 @@
 @echo off
 setlocal EnableExtensions DisableDelayedExpansion
 rem Windows 10/11. Runs in the current console as the signed-in user.
-rem Only pinned files are started. No permanent PATH or system policy changes.
+rem The GitHub device link stays visible. Skip optional Git configuration prompts.
+rem No permanent PATH or system policy changes.
 pushd "%SystemRoot%\System32" || exit /b 1
 "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -Command ^
   "$ErrorActionPreference = 'Stop';" ^
@@ -81,6 +82,7 @@ pushd "%SystemRoot%\System32" || exit /b 1
   "  if (![IO.File]::Exists($node) -or ![IO.File]::Exists((Join-Path $bin 'node_modules\npm\bin\npm-cli.js'))) { throw 'Pacote do Node.js incompleto.' };" ^
   "  $env:PATH = $bin + ';' + $env:PATH;" ^
   "  $env:NODE_OPTIONS = $null; $env:NODE_PATH = $null;" ^
+  "  $env:GH_PROMPT_DISABLED = '1';" ^
   "  $entry = Join-Path $work 'login.cjs';" ^
   "  Write-Host 'Atlas - Use somente seu computador. O tunel autorizado permite ler e gravar arquivos e executar comandos.';" ^
   "  if ($env:ATLAS_WINDOWS_CHECK -eq '1') {" ^

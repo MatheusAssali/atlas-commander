@@ -18,6 +18,7 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
+          $OutputEncoding = [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
           $ProgressPreference = 'SilentlyContinue'
           $url = 'https://raw.githubusercontent.com/' + $env:GITHUB_REPOSITORY + '/' + $env:GITHUB_SHA + '/Atlas-Windows.cmd'
           $base = Join-Path $env:RUNNER_TEMP 'Atlas QA'
@@ -35,7 +36,7 @@ jobs:
             $out = Join-Path $base ($name + '.log')
             $argsLine = '/d /c "Atlas-Windows.cmd <NUL >' + $name + '.log 2>&1"'
             $proc = Start-Process -FilePath $env:ComSpec -ArgumentList $argsLine -WorkingDirectory $base -PassThru -Wait -NoNewWindow
-            $log = Get-Content -LiteralPath $out -Raw
+            $log = Get-Content -LiteralPath $out -Raw -Encoding UTF8
             Write-Host $log
             if ($proc.ExitCode -ne $status -or !$log.Contains($text)) { throw "Unexpected result for $name" }
             if (Get-ChildItem -Directory -Path (Join-Path $base 'AtlasCommander\win')) { throw 'Leftover temporary files' }
