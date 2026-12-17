@@ -40,7 +40,7 @@ jobs:
             $env:ATLAS_WINDOWS_CHECK = if ($mode -eq 'check') { '1' } else { $null }
             $pin = if ($mode -eq 'missing') { '0'*40 } else { $env:GITHUB_SHA }
             $prefix = '$ProgressPreference = ''SilentlyContinue''; '
-            $program = $prefix + $line.Replace('COMMIT',$pin) + '; exit $LASTEXITCODE'
+            $program = $prefix + 'try { ' + $line.Replace('COMMIT',$pin) + '; exit $LASTEXITCODE } catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }'
             $out = Join-Path $base ($mode+'.out')
             $err = Join-Path $base ($mode+'.err')
             $p = Start-Process -FilePath "$PSHOME\powershell.exe" -NoNewWindow -Wait -PassThru -WorkingDirectory $base -RedirectStandardInput $stdin -RedirectStandardOutput $out -RedirectStandardError $err -ArgumentList @('-NoLogo','-NoProfile','-Command',('"' + $program.Replace('"','\"') + '"'))
