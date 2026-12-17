@@ -2,19 +2,19 @@
 
 ## Sessão temporária
 
-Para usar um Windows de confiança que você tem autorização para administrar, abra uma nova janela do **Windows PowerShell 5.1**. A máquina precisa de .NET Framework 4.8, internet e 1,5 GiB livres no disco de temporários. Use Windows 10 ou 11 x64 ou Windows 11 ARM64. A execução dispensa uma instalação prévia de Git, Node.js ou npx. Se a política do computador bloquear o comando, respeite a restrição.
+Use um computador de confiança com autorização para acesso remoto. Abra o **PowerShell 7** ou o **Windows PowerShell 5.1** como usuário comum, em qualquer pasta. O Atlas requer Windows 10 ou 11 x64 ou Windows 11 ARM64, Windows PowerShell 5.1, .NET Framework 4.8, internet e 1,5 GiB livres no disco dos temporários. Respeite as políticas da organização.
 
 ### Atalho do PowerShell
 
-Cole esta linha em um terminal interativo. O Windows baixa o [atalho público de revisão fixa](https://github.com/MatheusAssali/atlas-commander/blob/4a7d4eda48eed927529390ef7e5789209107b171/go.cmd), que confere o SHA-256 do código da sessão e abre a confirmação. A linha remove o atalho temporário ao terminar normalmente. Os arquivos ZIP de dependências são processados automaticamente.
+A linha executa o [iniciador público do Atlas](https://github.com/MatheusAssali/atlas-commander/blob/950c7c21e6588f3d5b226b1eea88ca5fa7ea84d3/go.ps1) diretamente do GitHub. Confira a origem e a revisão antes de colar. Mantenha a URL fixa. O iniciador usa a API do .NET para gerar nomes temporários, verifica o SHA-256 do código da sessão e pede confirmação local. Dispensa npx e extração manual de ZIP.
 
 ```powershell
-$a="$env:TEMP\$(New-Guid).cmd";try{Invoke-RestMethod https://raw.githubusercontent.com/MatheusAssali/atlas-commander/4a7d4eda48eed927529390ef7e5789209107b171/go.cmd -OutFile $a -TimeoutSec 45 -EA Stop;& $a}finally{Remove-Item -LiteralPath $a -EA Ignore}
+Invoke-RestMethod https://raw.githubusercontent.com/MatheusAssali/atlas-commander/950c7c21e6588f3d/go.ps1 -TimeoutSec 45 | Invoke-Expression
 ```
 
-Aguarde a exibição do nome da máquina antes de confirmar. Cada download inicial tem limite de 45 segundos. Para cancelar a conexão e aguardar a limpeza use **Ctrl+C**. Em um computador novo, o túnel ainda exige autorização individual.
+Confira o nome do computador. **Enter** cancela antes do login. **SIM** inicia a autorização para leitura, escrita e execução de comandos. O GitHub e o túnel da máquina exigem autorização separada. Cada download inicial tem prazo de 45 segundos. Para encerrar pressione **Ctrl+C** e aguarde a limpeza.
 
-### Comando com verificação explícita do código-fonte
+### Verificação explícita do código-fonte no Windows PowerShell 5.1
 
 Copie a linha inteira. Ela baixa uma revisão fixa do [iniciador temporário](https://github.com/MatheusAssali/atlas-commander/blob/c495410f1a22d5c79402d379de46f9ee6922c250/temporary/AtlasSession.cs), confere o SHA-256, carrega o iniciador e remove a cópia do código-fonte antes de começar a sessão.
 
