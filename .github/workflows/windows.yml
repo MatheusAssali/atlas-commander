@@ -1,0 +1,51 @@
+name: Windows launcher
+on:
+  push:
+    branches: [main]
+    paths: [Atlas-Windows.cmd, .github/workflows/windows.yml]
+  workflow_dispatch:
+permissions: {}
+jobs:
+  first-run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - name: Verify the public launcher in an isolated Windows profile
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+          $url = 'https://raw.githubusercontent.com/' + $env:GITHUB_REPOSITORY + '/' + $env:GITHUB_SHA + '/Atlas-Windows.cmd'
+          $base = Join-Path $env:RUNNER_TEMP 'Atlas QA'
+          New-Item -ItemType Directory -Path $base | Out-Null
+          $cmd = Join-Path $base 'Atlas-Windows.cmd'
+          Invoke-WebRequest -UseBasicParsing -TimeoutSec 45 -Uri $url -OutFile $cmd
+          $env:LOCALAPPDATA = $env:USERPROFILE = $env:APPDATA = $env:HOME = $base
+          $env:GH_CONFIG_DIR = Join-Path $base 'gh'
+          $env:GH_TOKEN = $env:GITHUB_TOKEN = $null
+          $env:Path = "$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
+          foreach ($binary in 'node','npm','npx','git','gh') {
+            if (Get-Command $binary -ErrorAction SilentlyContinue) { throw "Unexpected executable $binary" }
+          }
+          function Exercise([string]$name,[int]$status,[string]$text) {
+            $out = Join-Path $base ($name + '.log')
+            $argsLine = '/d /c "Atlas-Windows.cmd <NUL >' + $name + '.log 2>&1"'
+            $proc = Start-Process -FilePath $env:ComSpec -ArgumentList $argsLine -WorkingDirectory $base -PassThru -Wait -NoNewWindow
+            $log = Get-Content -LiteralPath $out -Raw
+            Write-Host $log
+            if ($proc.ExitCode -ne $status -or !$log.Contains($text)) { throw "Unexpected result for $name" }
+            if (Get-ChildItem -Directory -Path (Join-Path $base 'AtlasCommander\win')) { throw 'Leftover temporary files' }
+          }
+          $env:ATLAS_WINDOWS_CHECK = '1'
+          Exercise 'runtime' 0 'npx -y MatheusAssali/atlas-commander remote'
+          $env:ATLAS_WINDOWS_CHECK = $null
+          Exercise 'anonymous' 1 'Abra um terminal interativo'
+          $log = Get-Content -LiteralPath (Join-Path $base 'anonymous.log') -Raw
+          if (!$log.Contains('https://github.com/login/device') -or $log.Contains('Baixando node-v')) { throw 'Missing link or cache miss' }
+          $file = Get-ChildItem (Join-Path $base 'AtlasCommander\win\*.bin') | Sort-Object Length | Select-Object -First 1
+          [IO.File]::AppendAllText($file.FullName, 'tampered')
+          Exercise 'integrity' 1 'SHA-256 incorreto'
