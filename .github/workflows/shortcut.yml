@@ -1,0 +1,56 @@
+name: PowerShell shortcut
+on:
+  push:
+    branches: [main]
+    paths: ['go.cmd', '.github/workflows/shortcut.yml']
+  workflow_dispatch:
+permissions: {}
+jobs:
+  shortcut:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - name: Check the public one-liner without an account or a tunnel
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $base = Join-Path $env:RUNNER_TEMP ('Atlas PowerShell '+(New-Guid).ToString().Substring(0,8))
+          $tmp = Join-Path $base 'Temp Folder'
+          $homeDir = Join-Path $base 'Profile'
+          New-Item -ItemType Directory -Path $tmp,$homeDir | Out-Null
+          $env:HOME = $env:USERPROFILE = $env:APPDATA = $env:LOCALAPPDATA = $homeDir
+          $env:TMP = $env:TEMP = $tmp
+          $env:GH_TOKEN = $env:GITHUB_TOKEN = $null
+          $env:Path = "$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
+          foreach ($binary in 'node','npm','npx','git','gh') {
+            if (Get-Command $binary -ErrorAction SilentlyContinue) { throw "Unexpected $binary" }
+          }
+          $stdin = Join-Path $base 'empty.txt'
+          [IO.File]::WriteAllText($stdin,'')
+          $sentinel = Join-Path $tmp 'preserve.txt'
+          [IO.File]::WriteAllText($sentinel,'preserve me')
+          $line = @'
+          $a="$env:TEMP\$(New-Guid).cmd";try{Invoke-RestMethod https://raw.githubusercontent.com/MatheusAssali/atlas-commander/COMMIT/go.cmd -OutFile $a -TimeoutSec 45 -EA Stop;& $a}finally{Remove-Item -LiteralPath $a -EA Ignore}
+          '@
+          function Exercise([string]$mode,[int]$rc,[string]$match) {
+            $env:ATLAS_WINDOWS_CHECK = if ($mode -eq 'check') { '1' } else { $null }
+            $pin = if ($mode -eq 'missing') { '0'*40 } else { $env:GITHUB_SHA }
+            $prefix = '$ProgressPreference = ''SilentlyContinue''; '
+            $program = $prefix + $line.Replace('COMMIT',$pin) + '; exit $LASTEXITCODE'
+            $out = Join-Path $base ($mode+'.out')
+            $err = Join-Path $base ($mode+'.err')
+            $p = Start-Process -FilePath "$PSHOME\powershell.exe" -NoNewWindow -Wait -PassThru -WorkingDirectory $base -RedirectStandardInput $stdin -RedirectStandardOutput $out -RedirectStandardError $err -ArgumentList @('-NoLogo','-NoProfile','-Command',('"' + $program.Replace('"','\"') + '"'))
+            $log = [IO.File]::ReadAllText($out)+[IO.File]::ReadAllText($err)
+            Write-Host $log
+            if ($p.ExitCode -ne $rc -or $log -notmatch $match) { throw "Unexpected result in $mode, exit $($p.ExitCode)" }
+            if ($mode -eq 'check' -and ($log -notmatch 'ATLAS_READ_OK' -or $log -notmatch 'ATLAS_CLOSE_OK')) { throw 'Missing diagnostic result' }
+            if ([IO.File]::ReadAllText($sentinel) -cne 'preserve me') { throw 'Existing file changed' }
+            if (Get-ChildItem -LiteralPath $tmp -Force | Where-Object { $_.Name -match '\.cmd$|\.cs$|^Atlas-' }) { throw 'Temporary files remained' }
+          }
+          Exercise 'missing' 1 '404|Not Found'
+          Exercise 'refuse' 2 'terminal interativo'
+          Exercise 'check' 0 'ATLAS_CHECK_OK'
