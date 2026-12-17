@@ -11,10 +11,10 @@ const { delimiter, isAbsolute, join, resolve } = require('node:path');
 const { getGitHubCLI } = require('./gh-cli.cjs');
 
 const repo = 'MatheusAssali/atlas-commander-core';
-const revision = 'c522524cb0fafceae7db30025752d5951ae0dafe';
+const revision = 'b50889eabe44fa43e42809bfd8101cb0d58c3a51';
 const pins = Object.freeze({
   'package.json':    'c723151ef8c2997c15572d41f20ed44592157c3392113ebba505171147a87412',
-  'bootstrap.cjs':   'a1a94669064713021ccb87fda4c3060790dea770f30aee0495fc4f233f3ed5c9',
+  'bootstrap.cjs':   '4659f7a1556ed87697df7a4fd6ab9e97e809414f03e0db1fd1681494939f1d41',
   'runtime.json.gz': 'f83c0c426b1782bf0c4c4ecf46f12b3156ab2abcf232256e5b7b19449c4e3691'
 });
 const site = 'https://github.com/login/device';
@@ -102,11 +102,11 @@ async function fromCLI(cwd, env) {
     'repos/' + repo + '/contents/' + name + '?ref=' + revision],60_000,'pipe'));
 }
 
-function launch(cwd, action) {
+function launch(cwd, action, options) {
   // Never pass GitHub environment credentials to the runtime or its children.
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
     !/^(?:GH_|GITHUB_|GIT_ASKPASS$|NODE_OPTIONS$|NODE_PATH$)/i.test(key)));
-  const child = spawn(process.execPath,[join(cwd,'bootstrap.cjs'),action], {stdio:'inherit',env});
+  const child = spawn(process.execPath,[join(cwd,'bootstrap.cjs'),action,...options], {stdio:'inherit',env});
   return new Promise((done, fail) => {
     const handlers = new Map();
     for (const signal of ['SIGINT','SIGTERM','SIGHUP']) {
@@ -130,10 +130,17 @@ async function main([action, ...args]) {
   if (!action || ['--help','-h','help'].includes(action) || args[0] === '--help') {
     console.log('Atlas Commander • npx -y MatheusAssali/atlas-commander remote');
     console.log(actions.join(' | '));
+    console.log('Windows com kit pessoal ativado: atlas-commander.cmd remote. Ctrl+C desconecta.');
+    console.log('Use status para testar o MCP local. No serviço privado configurado, remote aceita --logout ou --no-persist-session.');
     console.log('Se solicitado, autorize o GitHub em ' + site + ' e mantenha o terminal aberto.');
     return 0;
   }
-  if (args.length || !actions.includes(action)) throw Error('Use npx -y MatheusAssali/atlas-commander remote');
+  const deviceOption = action === 'remote' && args.length === 1 &&
+    ['--logout','--no-persist-session'].includes(args[0]);
+  if ((args.length && !deviceOption) || !actions.includes(action)) throw Error('Use npx -y MatheusAssali/atlas-commander remote');
+  if (deviceOption && !(process.env.ATLAS_COMMANDER_SERVER_URL && process.env.ATLAS_COMMANDER_AUTH_URL)) {
+    throw Error('Esta opção exige um serviço privado configurado. Para encerrar a conexão do túnel use Ctrl+C.');
+  }
   const [major,minor] = process.versions.node.split('.').map(Number);
   if (major < 22 || (major === 22 && minor < 12)) throw Error('Use Node.js 22.12 ou posterior.');
   if (!['linux','darwin','win32'].includes(process.platform) || !['arm64','x64'].includes(process.arch)) {
@@ -148,7 +155,7 @@ async function main([action, ...args]) {
     const release = fromGit(git,env) || await fromCLI(temp,env);
     fs.rmSync(git,{recursive:true,force:true,maxRetries:3});
     for (const [name, bytes] of release) fs.writeFileSync(join(temp,name),bytes,{mode:0o600,flag:'wx'});
-    return await launch(temp,action);
+    return await launch(temp,action,args);
   } finally {
     fs.rmSync(temp,{recursive:true,force:true,maxRetries:3});
   }
