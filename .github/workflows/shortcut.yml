@@ -43,6 +43,16 @@ jobs:
           $version = & $shell -NoProfile -NoLogo -Command '$PSVersionTable.PSVersion.ToString()'
           if ($version -ne '${{ matrix.shellVersion }}' -and -not ($version.StartsWith('5.1.') -and '${{ matrix.shellVersion }}' -eq '5.1')) { throw "Unexpected PowerShell $version" }
           Write-Host "Testing PowerShell $version on $env:RUNNER_ARCH"
+          # A real Windows pseudoconsole for the local consent/cancellation test.
+          # Test-only dependency. The launcher never requires Python or pip.
+          if ($env:RUNNER_ARCH -eq 'X64') {
+            $python = Get-ChildItem "$env:RUNNER_TOOL_CACHE\Python\3.1[23].*\x64\python.exe" | Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
+            if (!$python) { throw 'Expected Python 3.12 or 3.13 on the runner' }
+            $requirements = Join-Path $base 'qa.txt'
+            Set-Content -LiteralPath $requirements -Encoding Ascii -Value 'pywinpty==2.0.15 --hash=sha256:ab5920877dd632c124b4ed17bc6dd6ef3b9f86cd492b963ffdb1a67b85b0f408 --hash=sha256:83a8f20b430bbc5d8957249f875341a60219a4e971580f2ba694fbfb54a45ebc'
+            & $python -m pip install --disable-pip-version-check --target $base --only-binary=:all: --require-hashes --no-deps -r $requirements
+            if ($LASTEXITCODE -ne 0) { throw 'Failed to prepare the pseudoconsole test' }
+          }
           $env:HOME = $env:USERPROFILE = $env:APPDATA = $env:LOCALAPPDATA = $homeDir
           $env:TMP = $env:TEMP = $tmp
           $env:GH_TOKEN = $env:GITHUB_TOKEN = $null
@@ -57,13 +67,23 @@ jobs:
           $line = @'
           Invoke-RestMethod https://raw.githubusercontent.com/MatheusAssali/atlas-commander/COMMIT/go.ps1 -TimeoutSec 45 | Invoke-Expression
           '@
+          $revision = $env:GITHUB_SHA
+          $url = "https://raw.githubusercontent.com/MatheusAssali/atlas-commander/COMMIT/go.ps1"
+          $full = Invoke-WebRequest -UseBasicParsing -TimeoutSec 45 -MaximumRedirection 0 -Uri $url.Replace('COMMIT',$revision)
+          if ($full.Content -match 'New-Guid') { throw 'Unsupported dependency in go.ps1' }
+          $short = $revision.Substring(0,16)
+          try {
+            $candidate = Invoke-WebRequest -UseBasicParsing -TimeoutSec 45 -MaximumRedirection 0 -Uri $url.Replace('COMMIT',$short)
+            if ($candidate.Content -ceq $full.Content) { $revision = $short }
+          } catch { Write-Host 'Using full commit URL.' }
+          Write-Host "Verified revision $revision"
           $legacy = Join-Path $base 'go.cmd'
           Invoke-WebRequest -UseBasicParsing -TimeoutSec 45 -Uri "https://raw.githubusercontent.com/MatheusAssali/atlas-commander/$env:GITHUB_SHA/go.cmd" -OutFile $legacy
           if ([IO.File]::ReadAllText($legacy) -match 'New-Guid') { throw 'Unsupported dependency' }
           $env:ATLAS_QA_CMD = $legacy
           function Exercise([string]$mode,[int]$rc,[string]$match) {
             $env:ATLAS_WINDOWS_CHECK = if ($mode -eq 'check') { '1' } else { $null }
-            $pin = if ($mode -eq 'missing') { '0'*40 } else { $env:GITHUB_SHA }
+            $pin = if ($mode -eq 'missing') { '0'*40 } else { $revision }
             $prefix = '$ProgressPreference = ''SilentlyContinue''; function New-Guid { throw ''New-Guid unavailable'' }; '
             $action = if ($mode -eq 'legacy') { '& $env:ATLAS_QA_CMD' } else { $line.Replace('COMMIT',$pin) }
             $program = $prefix + 'try { ' + $action + '; exit $LASTEXITCODE } catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }'
@@ -80,4 +100,44 @@ jobs:
           Exercise 'missing' 1 '404|Not Found'
           Exercise 'legacy' 2 'terminal interativo'
           Exercise 'refuse' 2 'terminal interativo'
+          if ($env:RUNNER_ARCH -eq 'X64') {
+            $probe = Join-Path $base 'consent.py'
+            $env:QA_LINE = $line.Replace('COMMIT',$revision)
+            $env:QA_PS = $shell
+            @'
+          import os, re, threading
+          from winpty import PtyProcess
+
+          def timeout():
+              print('Consent test timed out', flush=True)
+              os._exit(1)
+
+          timer = threading.Timer(85, timeout)
+          timer.daemon = True
+          timer.start()
+          cmd = ("function New-Guid { throw 'New-Guid unavailable' }; " + os.environ['QA_LINE']
+                 + "; if ($LASTEXITCODE -eq 2) { [Console]::WriteLine('DECLINED') }")
+          proc = PtyProcess.spawn([os.environ['QA_PS'], '-NoLogo', '-NoProfile', '-Command', cmd],
+                                  dimensions=(40, 180))
+          output, declined = '', False
+          try:
+              while True:
+                  output += proc.read(2048)
+                  if 'Digite SIM' in output and not declined:
+                      proc.write('\r')
+                      declined = True
+                  if 'DECLINED' in output:
+                      break
+          except EOFError:
+              pass
+          finally:
+              timer.cancel()
+              proc.close()
+          print(re.sub(r'\x1b\[[0-9;?]*[a-zA-Z]', '', output)[-1250:])
+          assert declined and 'DECLINED' in output and 'Baixando MinGit' not in output
+          print('ATLAS_CONSENT_CANCEL_OK')
+          '@ | Set-Content -LiteralPath $probe -Encoding Ascii
+            & $python $probe
+            if ($LASTEXITCODE -ne 0) { throw 'Consent test failed' }
+          }
           Exercise 'check' 0 'ATLAS_CHECK_OK'
