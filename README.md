@@ -1,10 +1,25 @@
 # Atlas Commander
 
-## Sessão temporária
+## Início rápido no Windows
+
+Use o PowerShell em uma máquina confiável com autorização para acesso remoto. O [iniciador público](https://github.com/MatheusAssali/atlas-commander/blob/0c661048b595f5656361d60c9bb434cefddc03f7/a.ps1) só abre a página do GitHub e confere o arquivo privado em Downloads. A sessão usa as dependências preparadas para x64 ou ARM64 e mostra o progresso da extração.
+
+```powershell
+Invoke-RestMethod https://raw.githubusercontent.com/MatheusAssali/atlas-commander/0c661048b595f565/a.ps1 -TimeoutSec 45 | Invoke-Expression
+```
+
+1. Na primeira execução, entre no GitHub pelo navegador e clique em **Download raw file** para salvar `Atlas.ps1` em **Downloads**. O comando aguarda até cinco minutos. Se já houver uma cópia idêntica, ele a reutiliza. Não é preciso extrair ZIP nem instalar npx.
+2. O iniciador confere o SHA-256 antes de executar o arquivo com a política de scripts do computador. Se o Windows bloquear a execução, respeite a restrição. Confira o nome do PC antes de digitar **SIM**. A sessão permite leitura, escrita e execução de comandos com os privilégios do usuário.
+3. Autorize a sessão do GitHub com o código mostrado no terminal. Use o ID do túnel desta máquina e a chave de execução restrita apenas nos campos locais. O login no navegador e a autorização do túnel são etapas distintas.
+4. Para encerrar, use **Ctrl+C** e aguarde a limpeza. O arquivo `Atlas.ps1` fica em Downloads. O navegador pode continuar conectado ao GitHub. Saia da conta pelo navegador se necessário.
+
+Requer Windows 10 ou 11 x64 ou Windows 11 ARM64, Windows PowerShell 5.1, .NET Framework 4.8, internet e 1,5 GiB livres na unidade dos temporários. O comando também pode ser iniciado no PowerShell 7.
+
+## Versão anterior da sessão temporária
 
 Use um computador de confiança com autorização para acesso remoto. Abra o **PowerShell 7** ou o **Windows PowerShell 5.1** como usuário comum, em qualquer pasta. O Atlas requer Windows 10 ou 11 x64 ou Windows 11 ARM64, Windows PowerShell 5.1, .NET Framework 4.8, internet e 1,5 GiB livres no disco dos temporários. Respeite as políticas da organização.
 
-### Atalho do PowerShell
+### Atalho anterior com instalação pelo npm
 
 A linha executa o [iniciador público do Atlas](https://github.com/MatheusAssali/atlas-commander/blob/950c7c21e6588f3d5b226b1eea88ca5fa7ea84d3/go.ps1) diretamente do GitHub. Confira a origem e a revisão antes de colar. Mantenha a URL fixa. O iniciador usa a API do .NET para gerar nomes temporários, verifica o SHA-256 do código da sessão e pede confirmação local. Dispensa npx e extração manual de ZIP.
 
